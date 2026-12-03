@@ -26,6 +26,9 @@ func requireCOstree(t *testing.T) {
 func runC(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	cmd := exec.Command(cOstree, args...)
+	// Differential tests compare C and Go output verbatim. libostree localizes
+	// messages such as "bytes freed", so force the C locale for stable text.
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
