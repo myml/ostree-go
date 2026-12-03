@@ -2,6 +2,9 @@ package object
 
 import (
 	"fmt"
+	"math"
+	"math/bits"
+	"time"
 
 	"github.com/myml/ostree-go/pkg/checksum"
 	"github.com/myml/ostree-go/pkg/gvariant"
@@ -47,6 +50,66 @@ type SummaryRef struct {
 type Summary struct {
 	Refs     []SummaryRef
 	Metadata gvariant.Dict
+}
+
+// Mode returns ostree.summary.mode, or "" if the key is absent.
+func (s *Summary) Mode() string {
+	if s == nil {
+		return ""
+	}
+	v, ok := summaryMetadataValue(s.Metadata, MetaSummaryMode)
+	if !ok {
+		return ""
+	}
+	mode, _ := v.(string)
+	return mode
+}
+
+// LastModified returns ostree.summary.last-modified, the time the summary was
+// generated. The second result is false when the key is absent or malformed.
+func (s *Summary) LastModified() (time.Time, bool) {
+	if s == nil {
+		return time.Time{}, false
+	}
+	return summaryTimestamp(s.Metadata, MetaSummaryLastModified)
+}
+
+// Timestamp returns ostree.commit.timestamp for this ref.
+func (r SummaryRef) Timestamp() (time.Time, bool) {
+	return summaryTimestamp(r.Metadata, MetaSummaryCommitTimestamp)
+}
+
+// summaryMetadataValue returns the bare value of an a{sv} entry, unwrapping
+// the variant type that summary dictionaries use.
+func summaryMetadataValue(meta gvariant.Dict, key string) (gvariant.Value, bool) {
+	v, ok := meta.Get(key)
+	if !ok {
+		return nil, false
+	}
+	if variant, ok := v.(gvariant.Variant); ok {
+		return variant.Value, true
+	}
+	return v, true
+}
+
+// summaryTimestamp decodes an OSTree summary timestamp.
+//
+// OSTree writes these fields with GUINT64_TO_BE, while GVariant stores uint64
+// values little-endian, so the raw value has to be byte-swapped back.
+func summaryTimestamp(meta gvariant.Dict, key string) (time.Time, bool) {
+	v, ok := summaryMetadataValue(meta, key)
+	if !ok {
+		return time.Time{}, false
+	}
+	raw, ok := v.(uint64)
+	if !ok {
+		return time.Time{}, false
+	}
+	sec := bits.ReverseBytes64(raw)
+	if sec == 0 || sec > math.MaxInt64 {
+		return time.Time{}, false
+	}
+	return time.Unix(int64(sec), 0).UTC(), true
 }
 
 // ParseMetadata parses an a{sv} dictionary (detached metadata, summary
